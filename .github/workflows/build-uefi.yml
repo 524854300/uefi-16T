@@ -63,11 +63,13 @@ jobs:
           ln -s ../unixnu-umbrella/package uefi-sheng/UniXNU-Pkg-Tree
           ln -s ../unixnu-umbrella/drivers/DarwinBoot uefi-sheng/DarwinBoot-Tree
           git -C uefi-sheng apply ../overlay/unixnu-fv.patch
-          git -C unixnu-umbrella/drivers/DarwinBoot apply --check \
-            "$GITHUB_WORKSPACE/overlay/darwinboot-diag.patch"
-          git -C unixnu-umbrella/drivers/DarwinBoot apply \
-            "$GITHUB_WORKSPACE/overlay/darwinboot-diag.patch"
-          echo "--- darwinboot diagnostics patch applied ---"
+          # darwinboot-diag.patch is retired: the pinned DarwinBoot submodule
+          # (59fcf5d) now prints video/entry PA natively and paints its own
+          # bottom-right marker. Applying the old patch fails with "patch does
+          # not apply". Assert the native diagnostics are still present instead.
+          grep -q 'DARWINBOOT: video base' \
+            unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
+          echo "--- overlay applied; native DarwinBoot diagnostics confirmed ---"
           git -C unixnu-umbrella/drivers/DarwinBoot diff --stat
 
       - name: Build UniXNU UEFI (cepheus base + DarwinBoot)
