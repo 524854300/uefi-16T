@@ -63,6 +63,16 @@ jobs:
           ln -s ../unixnu-umbrella/package uefi-sheng/UniXNU-Pkg-Tree
           ln -s ../unixnu-umbrella/drivers/DarwinBoot uefi-sheng/DarwinBoot-Tree
           git -C uefi-sheng apply ../overlay/unixnu-fv.patch
+          # 16T-specific: correct framebuffer height, SMBIOS identity and
+          # disable the early display thread that stalls on m928q.
+          git -C uefi-sheng apply ../overlay/meizu16t-display.patch
+          grep -q 'PcdFrameBufferHeight|2232' \
+            uefi-sheng/Platforms/Xiaomi/cepheusPkg/cepheus.dsc
+          grep -q 'PcdSmbiosSystemManufacturer|"Meizu"' \
+            uefi-sheng/Platforms/Xiaomi/cepheusPkg/cepheus.dsc
+          grep -q 'EnableDisplayThread", 0' \
+            uefi-sheng/Platforms/Xiaomi/cepheusPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c
+          echo "--- meizu16t display/SMBIOS overlay applied ---"
           # darwinboot-diag.patch is retired: the pinned DarwinBoot submodule
           # (59fcf5d) now prints video/entry PA natively and paints its own
           # bottom-right marker. Applying the old patch fails with "patch does
@@ -97,9 +107,9 @@ jobs:
       # section. The boot.img layout (from cepheus.toml) is:
       #   page 2048 | kernel = gzip(BootShim+UEFI FD) + append_dtb
       # The DTB is a standalone FDT blob appended after the gzip stream.
-      # We splice in dtb/meizu16t.dtb (committed to this repo). Until the
-      # real 16T DTB is captured from the device, this is the reference DTB
-      # with 16T display params patched (see docs/PREFLIGHT.md).
+      # We splice in dtb/meizu16t.dtb, which is now the REAL Meizu 16T DTB
+      # captured from boot-orig.bin at dtb_idx=12 (473344 bytes, contains
+      # cont_splash_region@9c000000). No cepheus reference DTB remains here.
       # ------------------------------------------------------------------
       - name: Repack boot.img with 16T DTB
         run: |
@@ -131,8 +141,8 @@ jobs:
           name: uefi-16T ${{ github.sha }}
           body: |
             Automated uefi-16T build (${{ github.sha }})
-            Based on uefi-sheng cepheusPkg + UniXNU overlay, DTB spliced for Meizu 16T.
-            NOTE: DTB is pre-flight version; replace with captured live DTB if display fails.
+            Based on uefi-sheng cepheusPkg + UniXNU overlay.
+            16T-specific: real dtb_idx=12 DTB, FB 1080x2232 at 0x9c000000, Meizu SMBIOS, display thread disabled.
             Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           files: |
             Mu-16T-unixnu.img

@@ -1,0 +1,41 @@
+diff --git a/Platforms/Xiaomi/cepheusPkg/cepheus.dsc b/Platforms/Xiaomi/cepheusPkg/cepheus.dsc
+index 5c3ceef..b8e7670 100644
+--- a/Platforms/Xiaomi/cepheusPkg/cepheus.dsc
++++ b/Platforms/Xiaomi/cepheusPkg/cepheus.dsc
+@@ -49,17 +49,17 @@
+   #
+   # SMBIOS
+   #
+-  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemManufacturer|"Xiaomi"
+-  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemModel|"Mi 9"
+-  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailModel|"cepheus"
+-  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailSku|"Mi_9_cepheus"
+-  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemBoardModel|"Mi 9"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemManufacturer|"Meizu"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemModel|"16T"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailModel|"m928q"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailSku|"Meizu_16T_m928q"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemBoardModel|"16T"
+ 
+   #
+   # Simple Frame Buffer
+   #
+   gSiliciumPkgTokenSpaceGuid.PcdFrameBufferWidth|1080
+-  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferHeight|2340
++  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferHeight|2232
+   gSiliciumPkgTokenSpaceGuid.PcdFrameBufferColorDepth|32
+ 
+   #
+diff --git a/Platforms/Xiaomi/cepheusPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c b/Platforms/Xiaomi/cepheusPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c
+index 7dc23ed..dc0c191 100644
+--- a/Platforms/Xiaomi/cepheusPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c
++++ b/Platforms/Xiaomi/cepheusPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c
+@@ -32,7 +32,7 @@ gConfigurationDescriptor[] = {
+   {"EnableMultiThreading", 1},
+   {"MaxCoreCnt", 8},
+   {"EarlyInitCoreCnt", 1},
+-  {"EnableDisplayThread", 1},
++  {"EnableDisplayThread", 0},  // 16T: avoid panel/display thread early-init stall
+   {"EnableUefiSecAppDebugLogDump", 0x0},
+   {"AllowNonPersistentVarsInRetail", 0x1}
+ };
