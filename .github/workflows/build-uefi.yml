@@ -1,0 +1,140 @@
+name: Build uefi-16T (Meizu 16T / m928q SM8150)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+env:
+  CI_BUILD: true
+  CLANGPDB_AARCH64_PREFIX: aarch64-linux-gnu-
+  # Pinned commit of UniXNU/uefi-sheng the overlay patch is generated against.
+  # Same pin as sxl47/uefi-cepheus (known-good, builds the DarwinBoot stack).
+  UEFI_REF: 0eb4514db0744b8136a3897ab1af93b713c2c27b
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential lld uuid-dev nasm \
+            gcc-aarch64-linux-gnu clang llvm python3-pip gettext \
+            mono-devel ca-certificates
+
+      - name: Clone uefi-sheng (pinned)
+        run: |
+          git clone https://github.com/UniXNU/uefi-sheng.git
+          git -C uefi-sheng checkout "${UEFI_REF}"
+
+      - name: Install python dependencies
+        run: |
+          python3 -m pip install --break-system-packages -r uefi-sheng/pip-requirements.txt
+
+      - name: Build stock UEFI (cepheusPkg base, no UniXNU)
+        # The EDK2 device package (AcpiTables, Silicium-ACPI, QcomPkg binaries)
+        # is device-specific and only exists for cepheus in uefi-sheng. We build
+        # that proven base, then 16T-ize the boot image in the repack step below.
+        run: |
+          cd uefi-sheng
+          python3 build_uefi.py -d cepheus -r DEBUG -c
+          mv Mu-cepheus.img ../Mu-16T-stock.img
+
+      - name: Upload stock image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mu-16T-stock
+          path: Mu-16T-stock.img
+          if-no-files-found: ignore
+
+      - name: Assemble UniXNU tree and apply overlay
+        run: |
+          git clone --depth 1 https://github.com/UniXNU/UniXNU.git unixnu-umbrella
+          git -C unixnu-umbrella submodule update --init --depth 1 drivers/DarwinBoot
+          git -C uefi-sheng/Mu_Basecore submodule update --init --depth 1
+          ln -s ../unixnu-umbrella/package uefi-sheng/UniXNU-Pkg-Tree
+          ln -s ../unixnu-umbrella/drivers/DarwinBoot uefi-sheng/DarwinBoot-Tree
+          git -C uefi-sheng apply ../overlay/unixnu-fv.patch
+          git -C unixnu-umbrella/drivers/DarwinBoot apply --check \
+            "$GITHUB_WORKSPACE/overlay/darwinboot-diag.patch"
+          git -C unixnu-umbrella/drivers/DarwinBoot apply \
+            "$GITHUB_WORKSPACE/overlay/darwinboot-diag.patch"
+          echo "--- darwinboot diagnostics patch applied ---"
+          git -C unixnu-umbrella/drivers/DarwinBoot diff --stat
+
+      - name: Build UniXNU UEFI (cepheus base + DarwinBoot)
+        run: |
+          cd uefi-sheng
+          python3 build_uefi.py -d cepheus -r DEBUG -c
+          mv Mu-cepheus.img ../Mu-16T-unixnu-base.img
+
+      - name: Verify the image carries the UniXNU boot stack
+        run: |
+          cd uefi-sheng
+          find Build -path '*UniXNUPkg*' -name '*.efi' | sort | tee /tmp/unixnu.txt
+          find Build -path '*DarwinBootPkg*' -name '*.efi' | sort | tee /tmp/darwin.txt
+          [ "$(wc -l < /tmp/unixnu.txt)" -ge 2 ] || { echo "::error::UniXNU components missing"; exit 1; }
+          grep -q 'Application/UniXNU' /tmp/unixnu.txt || { echo "::error::UniXNU menu missing"; exit 1; }
+          grep -q 'Driver/UniXNUDxe' /tmp/unixnu.txt || { echo "::error::UniXNUDxe missing"; exit 1; }
+          [ "$(wc -l < /tmp/darwin.txt)" -ge 1 ] || { echo "::error::DarwinBoot missing"; exit 1; }
+          size=$(stat -c%s ../Mu-16T-unixnu-base.img)
+          stock=$(stat -c%s ../Mu-16T-stock.img)
+          echo "unixnu base $size bytes, stock $stock bytes"
+          [ "$size" -gt "$stock" ] || { echo "::error::overlay did nothing"; exit 1; }
+
+      # ------------------------------------------------------------------
+      # 16T-ize the boot image: replace the appended DTB in the kernel
+      # section. The boot.img layout (from cepheus.toml) is:
+      #   page 2048 | kernel = gzip(BootShim+UEFI FD) + append_dtb
+      # The DTB is a standalone FDT blob appended after the gzip stream.
+      # We splice in dtb/meizu16t.dtb (committed to this repo). Until the
+      # real 16T DTB is captured from the device, this is the reference DTB
+      # with 16T display params patched (see docs/PREFLIGHT.md).
+      # ------------------------------------------------------------------
+      - name: Repack boot.img with 16T DTB
+        run: |
+          python3 scripts/repack_dtb.py \
+            Mu-16T-unixnu-base.img dtb/meizu16t.dtb Mu-16T-unixnu.img
+          python3 scripts/repack_dtb.py \
+            Mu-16T-stock.img dtb/meizu16t.dtb Mu-16T-stock-16t.img
+
+      - name: Verify 16T DTB was injected
+        run: |
+          python3 scripts/verify_dtb.py Mu-16T-unixnu.img dtb/meizu16t.dtb
+
+      - name: Upload 16T images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mu-16T-unixnu
+          path: |
+            Mu-16T-unixnu.img
+            Mu-16T-unixnu-base.img
+            Mu-16T-stock-16t.img
+          if-no-files-found: ignore
+
+      - name: Publish UEFI images to release (public direct download)
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: uefi16t-${{ github.run_id }}
+          name: uefi-16T ${{ github.sha }}
+          body: |
+            Automated uefi-16T build (${{ github.sha }})
+            Based on uefi-sheng cepheusPkg + UniXNU overlay, DTB spliced for Meizu 16T.
+            NOTE: DTB is pre-flight version; replace with captured live DTB if display fails.
+            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          files: |
+            Mu-16T-unixnu.img
+            Mu-16T-unixnu-base.img
+            Mu-16T-stock-16t.img
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
