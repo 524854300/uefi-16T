@@ -96,6 +96,19 @@ jobs:
             unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
           echo "--- 16T EBS probe patch applied + verified ---"
           git -C unixnu-umbrella/drivers/DarwinBoot diff --stat
+          # 16T-V4: V3 proved ExitBootServices() never returns (EBS-CALL printed,
+          # EBS-RETURN never). The last visible line was the SecurityLock audit,
+          # fired from an EBS notification callback. Patch mu_basecore Core to:
+          #   (a) skip BOTH EBS notify lists (bypass the deadlocking callback), and
+          #   (b) print 8 stage probes so a residual hang is pinpointed.
+          git -C uefi-sheng/Mu_Basecore apply \
+            "$GITHUB_WORKSPACE/overlay/16t-ebs-core-probe.patch"
+          grep -q '16T-EBS: AFTER-MEMPROTECT' \
+            uefi-sheng/Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
+          grep -q 'skip ExitEBS callbacks' \
+            uefi-sheng/Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
+          echo "--- 16T EBS core bypass+probe patch applied + verified ---"
+          git -C uefi-sheng/Mu_Basecore diff --stat
 
       - name: Build UniXNU UEFI (cepheus base + DarwinBoot)
         run: |

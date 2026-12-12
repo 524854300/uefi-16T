@@ -1,0 +1,58 @@
+diff --git a/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c b/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
+index 681f3be..79a3225 100644
+--- a/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
++++ b/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
+@@ -1574,9 +1574,11 @@ CoreExitBootServices (
+ 
+   //
+ 
++  DEBUG ((DEBUG_ERROR, "16T-EBS: BEGIN\n"));
+   if (!mExitBootServicesCalled) {
+ 
+     // CoreNotifySignalList (&gEfiEventBeforeExitBootServicesGuid);
++    DEBUG ((DEBUG_ERROR, "16T-EBS: BEFORE-NOTIFY-SKIPPED\n"));
+     // 16T-V4: skip BeforeEBS callbacks (SecurityLock deadlock)
+ 
+     mExitBootServicesCalled = TRUE;
+@@ -1591,6 +1593,7 @@ CoreExitBootServices (
+ 
+   //
+ 
++  DEBUG ((DEBUG_ERROR, "16T-EBS: TIMER-OFF\n"));
+   gTimer->SetTimerPeriod (gTimer, 0);
+ 
+ 
+@@ -1601,6 +1604,7 @@ CoreExitBootServices (
+ 
+   //
+ 
++  DEBUG ((DEBUG_ERROR, "16T-EBS: MAP-TERMINATE-BEGIN\n"));
+   Status = CoreTerminateMemoryMap (MapKey);
+ 
+   if (EFI_ERROR (Status)) {
+@@ -1620,6 +1624,7 @@ CoreExitBootServices (
+ 
+ 
+   gMemoryMapTerminated = TRUE;
++  DEBUG ((DEBUG_ERROR, "16T-EBS: MAP-OK\n"));
+ 
+ 
+ 
+@@ -1630,6 +1635,7 @@ CoreExitBootServices (
+   //
+ 
+   // CoreNotifySignalList (&gEfiEventExitBootServicesGuid);
++  DEBUG ((DEBUG_ERROR, "16T-EBS: EXIT-NOTIFY-SKIPPED\n"));
+   // 16T-V4: skip ExitEBS callbacks (SecurityLock deadlock)
+ 
+ 
+@@ -1650,7 +1656,9 @@ CoreExitBootServices (
+ 
+ 
+ 
++  DEBUG ((DEBUG_ERROR, "16T-EBS: MEMPROTECT-CB\n"));
+   MemoryProtectionExitBootServicesCallback ();
++  DEBUG ((DEBUG_ERROR, "16T-EBS: AFTER-MEMPROTECT\n"));
+ 
+ 
+ 
