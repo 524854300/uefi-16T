@@ -80,6 +80,21 @@ jobs:
           grep -q 'DARWINBOOT: video base' \
             unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
           echo "--- overlay applied; native DarwinBoot diagnostics confirmed ---"
+          # 16T bring-up: EBS lifecycle probes. Printed via DEBUG_ERROR so they
+          # appear on screen, they split the hang between ExitBootServices
+          # itself (EBS-RETURN missing) and the handoff path (ENTER-JUMP).
+          # NOTE: SecurityLock::LockType is a pure DEBUG audit from
+          # SecurityLockAuditDebugMessageLib (no gBS calls, no blocking), so it
+          # is NOT the hang; these markers replace that guess with real data.
+          git -C unixnu-umbrella/drivers/DarwinBoot apply \
+            "$GITHUB_WORKSPACE/overlay/16t-ebs-probe.patch"
+          grep -q '16T-PROBE: EBS-CALL' \
+            unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
+          grep -q '16T-PROBE: EBS-RETURN' \
+            unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
+          grep -q '16T-PROBE: ENTER-JUMP' \
+            unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
+          echo "--- 16T EBS probe patch applied + verified ---"
           git -C unixnu-umbrella/drivers/DarwinBoot diff --stat
 
       - name: Build UniXNU UEFI (cepheus base + DarwinBoot)
