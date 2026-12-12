@@ -101,11 +101,15 @@ jobs:
           # fired from an EBS notification callback. Patch mu_basecore Core to:
           #   (a) skip BOTH EBS notify lists (bypass the deadlocking callback), and
           #   (b) print 8 stage probes so a residual hang is pinpointed.
-          git -C uefi-sheng/Mu_Basecore apply \
-            "$GITHUB_WORKSPACE/overlay/16t-ebs-core-probe.patch"
+          # Anchor-based script (CRLF-safe): a static git patch is fragile here
+          # because DxeMain.c is 988 lines CRLF and hunk line numbers drift.
+          python3 "$GITHUB_WORKSPACE/scripts/patch_ebs_core.py" \
+            uefi-sheng/Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
           grep -q '16T-EBS: AFTER-MEMPROTECT' \
             uefi-sheng/Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
           grep -q 'skip ExitEBS callbacks' \
+            uefi-sheng/Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
+          grep -q 'skip BeforeEBS callbacks' \
             uefi-sheng/Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
           echo "--- 16T EBS core bypass+probe patch applied + verified ---"
           git -C uefi-sheng/Mu_Basecore diff --stat
