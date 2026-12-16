@@ -1,0 +1,125 @@
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -1422,6 +1422,15 @@
+     if (!EFI_ERROR (Status)) {
+       if (Excluded == NULL) {
+         DEBUG ((DEBUG_ERROR, "16T-PROBE: ENTER-JUMP (direct) entry=0x%lx\n", Address + Kernel.Entry - Kernel.Base));
++        // 0152: read back the kernel entry machine code before the
++        // tail-jump; proves the target is real code, not zero/FF fill.
++        {
++          volatile UINT32 *Jp = (volatile UINT32 *)(UINTN)
++            (Address + Kernel.Entry - Kernel.Base);
++          DEBUG ((DEBUG_ERROR, "16T-JUMP: W0=0x%08x W1=0x%08x "
++                  "W2=0x%08x W3=0x%08x\n",
++                  Jp[0], Jp[1], Jp[2], Jp[3]));
++        }
+         DarwinEnter (ArgsAddress, Address + Kernel.Entry - Kernel.Base, Address, WindowSize, Video[0], Video[2] * Video[4]);
+         CpuDeadLoop ();
+       }
+--- a/DarwinBootPkg/Driver/Entry.S
++++ b/DarwinBootPkg/Driver/Entry.S
+@@ -28,6 +28,16 @@
+ // PA (0 for none), x5=its size in bytes. EL1 only.
+ ASM_FUNC(DarwinEnter)
+   msr daifset, #15
++  // 0152: stash framebuffer geometry (x4 still holds FB PA here)
++  adrp x16, gJumpFb
++  add  x16, x16, :lo12:gJumpFb
++  str  x4, [x16]
++  ldr  x17, [x0, #0x38]
++  str  x17, [x16, #8]
++  ldr  x17, [x0, #0x40]
++  str  x17, [x16, #16]
++  ldr  x17, [x0, #0x48]
++  str  x17, [x16, #24]
+   // Paint a 24x24 green square (BGRA 0xFF00FF00) in the bottom-right corner
+   // (slot 0 of 3: x=width-120, y=height-48; 12px gap, 24px edge margin)
+   // before cache maintenance, MMU shutdown and the branch to the kernel.
+@@ -82,4 +92,87 @@
+   tlbi vmalle1
+   dsb sy
+   isb
++  // 0152: catch a fault in the kernel's first instructions
++  adrp x16, DarwinFaultVectors
++  add  x16, x16, :lo12:DarwinFaultVectors
++  msr vbar_el1, x16
++  isb
+   br x1
++
++// ------------------------------------------------------------------
++// 0152 jump probe: fault-catching VBAR + BLUE marker (slot 2).
++// If the kernel faults before it installs its own VBAR_EL1, we land here,
++// paint BLUE 24x24 in the third bottom-right slot, then halt.
++// ------------------------------------------------------------------
++        .align 11
++ASM_FUNC(DarwinFaultVectors)
++        b  DarwinFaultHandler        // 0x000 CurrentEL SP0 Sync
++        .align 7
++        b  .                         // 0x080 SP0 IRQ
++        .align 7
++        b  .                         // 0x100 SP0 FIQ
++        .align 7
++        b  .                         // 0x180 SP0 SError
++        .align 7
++        b  DarwinFaultHandler        // 0x200 CurrentEL SPx Sync
++        .align 7
++        b  .                         // 0x280 SPx IRQ
++        .align 7
++        b  .                         // 0x300 SPx FIQ
++        .align 7
++        b  .                         // 0x380 SPx SError
++        .align 7
++        b  .                         // 0x400 LowerEL AArch64 Sync
++        .align 7
++        b  .                         // 0x480
++        .align 7
++        b  .                         // 0x500
++        .align 7
++        b  .                         // 0x580
++        .align 7
++        b  .                         // 0x600 LowerEL AArch32 Sync
++        .align 7
++        b  .                         // 0x680
++        .align 7
++        b  .                         // 0x700
++        .align 7
++        b  .                         // 0x780
++
++ASM_FUNC(DarwinFaultHandler)
++        adrp x20, gJumpFb
++        add  x20, x20, :lo12:gJumpFb
++        ldr  x4, [x20]               // FB PA
++        ldr  x9, [x20, #8]           // stride
++        ldr  x10, [x20, #16]         // width
++        ldr  x11, [x20, #24]         // height
++        cbz  x4, LFaultHalt
++        subs x10, x10, #48           // slot 2: x = width-48
++        b.lo LFaultHalt
++        subs x11, x11, #48           // y = height-48
++        b.lo LFaultHalt
++        madd x11, x11, x9, x4
++        add  x11, x11, x10, lsl #2
++        mov  w12, #0xFF
++        movk w12, #0xFF00, lsl #16   // BGRA blue = 0xFF0000FF
++        mov  x10, #24
++LFaultRow:
++        mov  x13, #96
++LFaultCol:
++        subs x13, x13, #4
++        str  w12, [x11, x13]
++        b.ne LFaultCol
++        add  x11, x11, x9
++        subs x10, x10, #1
++        b.ne LFaultRow
++        dsb  sy
++LFaultHalt:
++        wfe
++        b    LFaultHalt
++
++        .data
++        .align 3
++gJumpFb:
++        .quad 0                      // framebuffer PA
++        .quad 0                      // stride (bytes/row)
++        .quad 0                      // width
++        .quad 0                      // height
