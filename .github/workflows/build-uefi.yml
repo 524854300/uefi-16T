@@ -96,14 +96,16 @@ jobs:
             unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
           echo "--- 16T EBS probe patch applied + verified ---"
           git -C unixnu-umbrella/drivers/DarwinBoot diff --stat
-          # 16T-0152: jump-handoff probe. DarwinEnter is a tail-jump (br x1),
-          # so UEFI stops executing after the jump; ALL probes must be armed
-          # BEFORE it. (a) ENTRY-WORD reads back the first 4 machine words at
-          # the kernel entry PA -> proves the target is real code. (b) VBAR_EL1
-          # is repointed to a handler that paints a BLUE square if the kernel
-          # faults in its first instructions (before it installs its own VBAR).
-          # Screen key: green=reached handoff, green+blue=kernel took control
-          # but faulted immediately, no squares=never reached handoff.
+          # 16T-0153: jump-handoff probe (FIX: visible marker position).
+          # 0152 proved ENTRY-WORD works but its green/blue slots sat under
+          # the rounded bezel (fb height-48) and were invisible. 0153 moves
+          # BOTH markers to a verified-visible region: GREEN at fb (380,1560)
+          # = reached DarwinEnter; BLUE at fb (450,1560) = fault handler fired.
+          # All 16 VBAR_EL1 vectors route to the fault handler. ENTRY-WORD
+          # readback is kept (prints kernel entry machine code).
+          # Screen key (fb 380/450, y1560 -> mid-lower black area):
+          #   green=reached handoff, green+blue=kernel took control then faulted,
+          #   green only=no fault observed, none=never reached handoff.
           git -C unixnu-umbrella/drivers/DarwinBoot apply \
             "$GITHUB_WORKSPACE/overlay/16t-jump-probe.patch"
           grep -q '16T-JUMP: W0' \
@@ -112,7 +114,11 @@ jobs:
             unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/Entry.S
           grep -q 'ASM_FUNC(DarwinFaultVectors)' \
             unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/Entry.S
-          echo "--- 16T 0152 jump-probe patch applied + verified ---"
+          grep -q 'mov  x10, #380' \
+            unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/Entry.S
+          grep -q 'mov  x10, #450' \
+            unixnu-umbrella/drivers/DarwinBoot/DarwinBootPkg/Driver/Entry.S
+          echo "--- 16T 0153 jump-probe patch applied + verified ---"
           git -C unixnu-umbrella/drivers/DarwinBoot diff --stat
           # 16T-V4: V3 proved ExitBootServices() never returns (EBS-CALL printed,
           # EBS-RETURN never). The last visible line was the SecurityLock audit,

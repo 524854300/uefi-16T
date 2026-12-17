@@ -1,11 +1,10 @@
 --- a/DarwinBootPkg/Driver/DarwinBoot.c
 +++ b/DarwinBootPkg/Driver/DarwinBoot.c
-@@ -1422,6 +1422,15 @@
+@@ -1422,6 +1422,14 @@
      if (!EFI_ERROR (Status)) {
        if (Excluded == NULL) {
          DEBUG ((DEBUG_ERROR, "16T-PROBE: ENTER-JUMP (direct) entry=0x%lx\n", Address + Kernel.Entry - Kernel.Base));
-+        // 0152: read back the kernel entry machine code before the
-+        // tail-jump; proves the target is real code, not zero/FF fill.
++        // 0153: read back kernel entry machine code (entry-word probe)
 +        {
 +          volatile UINT32 *Jp = (volatile UINT32 *)(UINTN)
 +            (Address + Kernel.Entry - Kernel.Base);
@@ -22,7 +21,7 @@
  // PA (0 for none), x5=its size in bytes. EL1 only.
  ASM_FUNC(DarwinEnter)
    msr daifset, #15
-+  // 0152: stash framebuffer geometry (x4 still holds FB PA here)
++  // 0153: stash framebuffer geometry (x4 still holds FB PA here)
 +  adrp x16, gJumpFb
 +  add  x16, x16, :lo12:gJumpFb
 +  str  x4, [x16]
@@ -35,11 +34,25 @@
    // Paint a 24x24 green square (BGRA 0xFF00FF00) in the bottom-right corner
    // (slot 0 of 3: x=width-120, y=height-48; 12px gap, 24px edge margin)
    // before cache maintenance, MMU shutdown and the branch to the kernel.
-@@ -82,4 +92,87 @@
+@@ -36,10 +46,9 @@
+   cbz x9, 2f
+   ldr x10, [x0, #0x40]
+   ldr x11, [x0, #0x48]
+-  subs x10, x10, #120
+-  b.lo 2f
+-  subs x11, x11, #48
+-  b.lo 2f
++  // 0153: GREEN marker at VISIBLE fb (380,1560)
++  mov  x10, #380
++  mov  x11, #1560
+   madd x11, x11, x9, x4
+   add x11, x11, x10, lsl #2
+   mov w12, #0xFF00
+@@ -82,4 +91,85 @@
    tlbi vmalle1
    dsb sy
    isb
-+  // 0152: catch a fault in the kernel's first instructions
++  // 0153: install fault-catching VBAR before jump
 +  adrp x16, DarwinFaultVectors
 +  add  x16, x16, :lo12:DarwinFaultVectors
 +  msr vbar_el1, x16
@@ -47,56 +60,54 @@
    br x1
 +
 +// ------------------------------------------------------------------
-+// 0152 jump probe: fault-catching VBAR + BLUE marker (slot 2).
-+// If the kernel faults before it installs its own VBAR_EL1, we land here,
-+// paint BLUE 24x24 in the third bottom-right slot, then halt.
++// 0153 jump probe: fault-catching VBAR + BLUE marker (VISIBLE position).
++// All 16 exception vectors route here. On any exception taken from the
++// kernel's first instructions (before it installs its own VBAR_EL1), paint
++// BLUE 24x24 at fb (450,1560) -- a region verified visible on screen -- then
++// halt. GREEN at (380,1560) is painted by DarwinEnter at the handoff point.
 +// ------------------------------------------------------------------
 +        .align 11
 +ASM_FUNC(DarwinFaultVectors)
 +        b  DarwinFaultHandler        // 0x000 CurrentEL SP0 Sync
 +        .align 7
-+        b  .                         // 0x080 SP0 IRQ
++        b  DarwinFaultHandler        // 0x080 SP0 IRQ
 +        .align 7
-+        b  .                         // 0x100 SP0 FIQ
++        b  DarwinFaultHandler        // 0x100 SP0 FIQ
 +        .align 7
-+        b  .                         // 0x180 SP0 SError
++        b  DarwinFaultHandler        // 0x180 SP0 SError
 +        .align 7
 +        b  DarwinFaultHandler        // 0x200 CurrentEL SPx Sync
 +        .align 7
-+        b  .                         // 0x280 SPx IRQ
++        b  DarwinFaultHandler        // 0x280 SPx IRQ
 +        .align 7
-+        b  .                         // 0x300 SPx FIQ
++        b  DarwinFaultHandler        // 0x300 SPx FIQ
 +        .align 7
-+        b  .                         // 0x380 SPx SError
++        b  DarwinFaultHandler        // 0x380 SPx SError
 +        .align 7
-+        b  .                         // 0x400 LowerEL AArch64 Sync
++        b  DarwinFaultHandler        // 0x400 LowerEL AArch64 Sync
 +        .align 7
-+        b  .                         // 0x480
++        b  DarwinFaultHandler        // 0x480 LowerEL AArch64 IRQ
 +        .align 7
-+        b  .                         // 0x500
++        b  DarwinFaultHandler        // 0x500 LowerEL AArch64 FIQ
 +        .align 7
-+        b  .                         // 0x580
++        b  DarwinFaultHandler        // 0x580 LowerEL AArch64 SError
 +        .align 7
-+        b  .                         // 0x600 LowerEL AArch32 Sync
++        b  DarwinFaultHandler        // 0x600 LowerEL AArch32 Sync
 +        .align 7
-+        b  .                         // 0x680
++        b  DarwinFaultHandler        // 0x680 LowerEL AArch32 IRQ
 +        .align 7
-+        b  .                         // 0x700
++        b  DarwinFaultHandler        // 0x700 LowerEL AArch32 FIQ
 +        .align 7
-+        b  .                         // 0x780
++        b  DarwinFaultHandler        // 0x780 LowerEL AArch32 SError
 +
 +ASM_FUNC(DarwinFaultHandler)
 +        adrp x20, gJumpFb
 +        add  x20, x20, :lo12:gJumpFb
 +        ldr  x4, [x20]               // FB PA
 +        ldr  x9, [x20, #8]           // stride
-+        ldr  x10, [x20, #16]         // width
-+        ldr  x11, [x20, #24]         // height
 +        cbz  x4, LFaultHalt
-+        subs x10, x10, #48           // slot 2: x = width-48
-+        b.lo LFaultHalt
-+        subs x11, x11, #48           // y = height-48
-+        b.lo LFaultHalt
++        mov  x10, #450               // visible x
++        mov  x11, #1560              // visible y
 +        madd x11, x11, x9, x4
 +        add  x11, x11, x10, lsl #2
 +        mov  w12, #0xFF
